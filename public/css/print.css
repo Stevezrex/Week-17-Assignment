@@ -1,0 +1,32 @@
+#print-root{position:fixed;inset:0;z-index:60;overflow:auto;background:linear-gradient(165deg,#3B4C4F,#1D2B2E);padding:0 12px 40px}
+.print-bar{position:sticky;top:0;z-index:2;display:flex;justify-content:flex-end;gap:10px;padding:12px 0;max-width:900px;margin:0 auto}
+.print-bar .btn-line{background:#fff;color:#1F2A2E}
+.print-pages{max-width:900px;margin:0 auto;display:flex;flex-direction:column;gap:22px}
+.print-doc{--ink:#1F2A2E;--ink-2:#4A575B;--head:#0B3F44;--line:#C9C2B4;--panel:#fff;--paper-2:#F1EDE4;--edge:#7C898B;background:#fff;color:var(--ink);padding:28px;box-shadow:0 14px 34px -14px rgba(0,0,0,.6);display:flex;flex-direction:column;gap:12px;font-size:13px}
+.print-doc .table-wrap{overflow:visible;border-radius:0}
+.print-doc table{font-size:12px;border-collapse:collapse}
+.print-doc th,.print-doc td,.print-doc tbody tr:last-child td{border:1px solid #8A8F91}
+.print-doc th{background:#F1EDE4;color:#1F2A2E}
+.print-doc .table-wrap{border:0}
+.print-doc .records{border:0;border-top:1px solid #8A8F91;border-left:1px solid #8A8F91;overflow:visible}
+.print-doc .records dt,.print-doc .records dd,.print-doc .records dt:last-of-type,.print-doc .records dd:last-of-type{border:0;border-right:1px solid #8A8F91;border-bottom:1px solid #8A8F91}
+.print-doc .records{border-radius:0}
+.print-head{display:flex;gap:12px;align-items:center;border-bottom:3px solid #0E5A60;padding-bottom:10px}
+.print-head>div:first-child{flex:1}
+.print-lockup{display:block;width:230px;height:auto;align-self:flex-start;margin-bottom:6px}
+.print-head p{margin:0;font-size:12px;color:var(--ink-2)}
+.print-head .mono{text-align:right;font-size:12px}
+body.printing{overflow:hidden}
+@page{size:A4;margin:14mm 12mm 16mm;@bottom-right{content:"Page " counter(page) " of " counter(pages);font-size:9pt;color:#4A575B}@bottom-left{content:"Hearthwell Home & Living Limited";font-size:9pt;color:#4A575B}}
+@media print{
+  body{background:#fff!important;overflow:visible!important}
+  body::before,body::after{display:none!important}
+  body>*:not(#print-root){display:none!important}
+  #print-root{position:static;overflow:visible;background:#fff;padding:0}
+  .print-bar{display:none}
+  .print-pages{max-width:none;gap:0}
+  .print-doc{box-shadow:none;padding:0;break-after:page}
+  .print-doc:last-child{break-after:auto}
+  .print-doc tr{break-inside:avoid}
+  .print-doc *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+}
