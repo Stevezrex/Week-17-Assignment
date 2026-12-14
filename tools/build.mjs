@@ -1,0 +1,97 @@
+// Generates public content (no keys) and server keys from the private authoring files.
+import fs from 'node:fs';
+import { createHash } from 'node:crypto';
+import * as A from './authoring-a.mjs';
+import * as B from './authoring-b.mjs';
+import * as R from './authoring-ref.mjs';
+import { buildPools } from './pools.mjs';
+
+const root = new URL('..', import.meta.url).pathname;
+const hid = (ns, t) => 'o' + createHash('sha1').update(`${ns}|${t}|hw17`).digest('hex').slice(0, 7);
+const keys = { groups: {}, blocks: {}, lines: {} };
+
+// A bank: public list is ordered by opaque id, so source order carries nothing.
+function bank(name, list) {
+  const out = [];
+  const meta = {};
+  for (const item of list) {
+    const o = typeof item === 'string' ? { t: item } : item;
+    const id = hid(name, o.t);
+    out.push({ id, t: o.t });
+    meta[id] = { ...o };
+  }
+  if (new Set(out.map((x) => x.id)).size !== out.length) throw new Error('duplicate id in ' + name);
+  out.sort((a, b) => a.id.localeCompare(b.id));
+  keys.groups[name] = { meta, key: Object.keys(meta).filter((i) => meta[i].k) };
+  return out;
+}
+const group = (prefix, obj) => Object.fromEntries(Object.entries(obj).map(([k, v]) => [k, bank(`${prefix}.${k}`, v)]));
+
+const content = { company: R.company, people: R.people, products: R.products, prompts: R.prompts, stageNames: R.stageNames, stageIcons: R.stageIcons, emails: R.emails, refDocs: R.refDocs, site: R.site, testCases: R.testCases, frame: R.frame, widen: { orders: R.widen.orders, bank: R.widen.bank, checkout: R.widen.checkout } };
+
+// Stage 1
+content.s1 = group('s1', A.s1);
+content.s1.practiceChoices = A.practiceChoices;
+content.s1.practices = A.practices.map(({ id, t }) => ({ id, t }));
+keys.practices = Object.fromEntries(A.practices.map((p) => [p.id, p.key]));
+
+// Stage 2
+content.roles = A.roles;
+content.records = A.records;
+content.blocks = A.blocks.map((b) => {
+  const id = hid('block', b.name);
+  keys.blocks[id] = { a: b.a, name: b.name, role: b.role ?? null, record: b.record ?? null, extra: !!b.extra };
+  const pub = { id, name: b.name };
+  if (b.crit) { pub.crit = bank(`crit.${id}`, b.crit); pub.fail = bank(`fail.${id}`, b.fail); }
+  return pub;
+}).sort((a, b) => a.id.localeCompare(b.id));
+content.fallback = Object.entries(A.fallback).map(([k, v]) => ({ id: k, label: v.label, o: bank(`fb.${k}`, v.o) }));
+
+// Stage 3
+content.lines = B.lines.map((l) => {
+  const id = hid('line', l.name);
+  keys.lines[id] = { a: l.a, name: l.name, req: !!l.req, fault: l.fault ?? null };
+  return { id, name: l.name, ev: bank(`ev.${id}`, l.ev), fa: bank(`fa.${id}`, l.fa) };
+}).sort((a, b) => a.id.localeCompare(b.id));
+content.s3 = { approvers: B.approvers, evidenceSets: B.evidenceSets, alternates: B.alternates, matrix: B.matrix.map(({ id, t }) => ({ id, t })), lanes: B.refundLanes.map(({ id, t }) => ({ id, t })), comp: bank('s3.comp', B.compCheck) };
+keys.matrix = Object.fromEntries(B.matrix.map((m) => [m.id, [B.approvers[m.key[0]], B.evidenceSets[m.key[1]], B.alternates[m.key[2]]]]));
+keys.lanes = Object.fromEntries(B.refundLanes.map((l) => [l.id, l.key]));
+
+// Stage 4 to 8
+content.s4 = group('s4', B.s4sub);
+content.s5 = group('s5', B.s5);
+content.categories = B.categories;
+content.s6 = { ...group('s6', { basis: B.s6.basis, contain: B.s6.contain, correction: B.s6.correction, verification: B.s6.verification, notification: B.s6.notification }), trigger: B.s6.trigger, errType: B.s6.errType, errGrade: B.s6.errGrade };
+keys.errKey = B.s6.errKey;
+content.causes = B.causes.map(({ id, t }) => ({ id, t }));
+keys.causes = Object.fromEntries(B.causes.map((c) => [c.id, { br: c.br, ev: c.ev }]));
+content.branches = B.branches;
+content.evidenceStatus = B.evidenceStatus;
+content.labels = B.labels;
+content.rungs = B.rungs.map((r, i) => bank(`rung.${i}`, r));
+content.actions = bank('s7.actions', B.actions);
+content.owners = B.owners;
+content.dueDates = bank('s7.due', B.dueDates);
+content.checks = bank('s7.check', B.checksBank);
+content.s8 = group('s8', B.s8);
+
+// Pools
+const { pools, defects, special } = buildPools(R.widen);
+keys.defects = defects;
+keys.widen = R.widen.key;
+const addr = ['O1', 'O2', 'O3', 'O5', 'O8'].map((k) => special[k]);
+content.caseFile = {
+  desk: R.caseFile.desk, release: R.caseFile.release, attendance: R.caseFile.attendance,
+  sheets: addr.map((o) => ({ ref: o.ref, date: o.date, checker: o.checker, code: o.code, count: o.units })),
+  times: { title: R.caseFile.times.title, head: ['Order', 'Released'], rows: Object.values(special).map((o) => [o.ref, o.released]).sort() },
+  register: { ...R.caseFile.register, head: ['Order', ...R.caseFile.register.head], rows: addr.map((o) => [o.ref, o.msg, o.reg, o.way]) }
+};
+
+fs.writeFileSync(root + 'public/data/content.json', JSON.stringify(content));
+fs.writeFileSync(root + 'public/data/orders.json', JSON.stringify(pools));
+fs.writeFileSync(root + 'netlify/lib/pools.mjs', '// Generated by tools/build.mjs.\nexport default ' + JSON.stringify(pools) + ';\n');
+fs.writeFileSync(root + 'netlify/lib/keys.mjs', '// Server only. Generated by tools/build.mjs.\nexport default ' + JSON.stringify(keys) + ';\n');
+fs.writeFileSync(root + 'netlify/lib/content.mjs', '// Generated copy of learner content for server use.\nexport default ' + JSON.stringify(content) + ';\n');
+
+const rel = Object.values(special).filter((o) => { const m = o.released.match(/(\d+):(\d+) (am|pm)$/); const h = (+m[1] % 12) + (m[3] === 'pm' ? 12 : 0); return h < 14; }).length;
+console.log('content ok. pools', Object.entries(pools).map(([k, v]) => k + ' ' + v.length).join(', '), '| defect orders', Object.keys(defects).length, '| defects', Object.values(defects).flat().length, '| released before 2pm', rel);
